@@ -295,6 +295,102 @@ namespace LupinFarm.Tests
             Assert.True(FarmView.Grid2X + Content.Cols * Sprites.Size < 210 - 32, "second grid clears the info panel");
         }
 
+        /// <summary>K13: plant에 작물을 여러 개 적으면 제철·씨앗이 있는 앞의 작물부터 심는다.</summary>
+        public static void TestSeasonalPlantRule()
+        {
+            Msg e;
+            var r = Rules.Compile("when all empty do plant turnip corn mushroom", out e);
+            Assert.True(r != null, "parses a crop list");
+            Assert.Equal("turnip,corn,mushroom", string.Join(",", r.Crops.ToArray()), "crops in order");
+            Assert.Equal("turnip", r.ActCrop, "first crop");
+            Assert.Equal("when all empty do plant turnip corn mushroom", r.Text, "normalized");
+            Assert.Equal("plant turnip corn mushroom all", r.ActionText, "title");
+            r = Rules.Compile("when f1 empty do plant TURNIP turnip corn f2", out e);
+            Assert.Equal("when f1 empty do plant turnip corn f2", r.Text, "duplicates dropped, field kept");
+            Assert.Equal(2, r.ActField, "explicit field after the list");
+            Assert.True(Rules.Compile("when f1 empty do plant turnip cron", out e) == null, "unknown word");
+            Assert.Equal("rule.err.at", e.Key, "points at the word");
+            Assert.Equal("rule.exp.crop_field", ((Msg)e.Args[1]).Key, "expects a crop or a field");
+            Assert.True(Rules.Compile("when f1 empty do plant turnip f1 corn", out e) == null, "nothing after the field");
+            Assert.Equal("rule.err.extra", e.Key, "extra word");
+
+            Auto.Setup();
+            var s = Auto.S;
+            s.Farm.Controller = 3;
+            s.Fields[0].Open = 5;
+            s.Fields[0].Planter = true;
+            Game.Ok("/unlock potato");
+            Auto.Rule("when f1 empty do plant turnip potato corn");
+            s.Seeds["turnip"] = 2;
+            s.Seeds["potato"] = 10;
+            s.Seeds["corn"] = 10;
+
+            // 봄: 순무를 먼저, 떨어지면 감자로 이어 심는다. 옥수수는 제철이 아니다
+            var rep = Engine.Advance(s, 10);
+            Assert.Equal(1, rep.Runs.Count, "one run");
+            Assert.Equal(2, GameState.Count(rep.Runs[0].Counts, "turnip"), "turnip first");
+            Assert.Equal(3, GameState.Count(rep.Runs[0].Counts, "potato"), "then potato");
+            Assert.Equal(0, GameState.Count(rep.Runs[0].Counts, "corn"), "corn waits for summer");
+            Assert.Equal(10, GameState.Count(s.Seeds, "corn"), "corn seeds kept");
+            var line = (Msg)Rules.RunLog(rep.Runs[0]).Lines[0];
+            Assert.True(line.Args[1] is Joined, "two crops planted: seeds left per crop");
+
+            // 여름: 같은 규칙이 옥수수를 심는다
+            Clear(s);
+            s.GameMinute = 7 * 1440;
+            rep = Engine.Advance(s, 10);
+            Assert.Equal(5, GameState.Count(rep.Runs[0].Counts, "corn"), "summer: corn");
+            Assert.Equal(5, rep.Runs[0].SeedsLeft["corn"], "corn seeds left");
+
+            // 겨울: 적은 작물 중 제철인 것이 없다
+            Clear(s);
+            s.GameMinute = 21 * 1440;
+            rep = Engine.Advance(s, 10);
+            Assert.Equal("season", rep.Runs[0].Fail, "nothing in season");
+            Assert.Equal("auto.fail.season_list", Rules.FailMsg(rep.Runs[0].Rule, "season").Key, "lists each crop's seasons");
+
+            // 온실은 계절과 상관없다: 순무 씨앗이 없으니 다음 작물(감자)
+            s.Fields[0].Greenhouse = true;
+            rep = Engine.Advance(s, 10);
+            Assert.Equal(null, rep.Runs[0].Fail, "greenhouse plants in winter");
+            Assert.Equal(5, GameState.Count(rep.Runs[0].Counts, "potato"), "out of turnip seeds: potato");
+            Assert.True(Rules.RunLog(rep.Runs[0]).Lines[0] is Msg && ((Msg)Rules.RunLog(rep.Runs[0]).Lines[0]).Args[1] is int, "one crop: seeds left is a number");
+
+            // 제철인 작물이 해금 전이면 해금을 알린다 (첫 작물이 아니면 이유에 작물을 붙인다)
+            Auto.Setup();
+            s = Auto.S;
+            s.Farm.Controller = 3;
+            s.Fields[0].Planter = true;
+            s.Seeds["corn"] = 10;
+            Auto.Rule("when f1 empty do plant corn strawberry");
+            rep = Engine.Advance(s, 10);
+            Assert.Equal("locked:strawberry", rep.Runs[0].Fail, "strawberry is the spring crop but locked");
+            var m = Rules.FailMsg(rep.Runs[0].Rule, rep.Runs[0].Fail);
+            Assert.Equal("auto.fail.locked", m.Key, "locked message");
+            Assert.Equal("strawberry", (string)m.Args[1], "names the crop to unlock");
+
+            // 자동완성: 작물 뒤에는 구역과 아직 안 적은 작물, 구역 뒤에는 없음
+            int ts;
+            string typed = "/auto add when f1 empty do plant corn ";
+            var cands = Completion.Compute(typed, typed.Length, s, Game.Profile, out ts);
+            var texts = new List<string>();
+            foreach (var c in cands) texts.Add(c.Text);
+            Assert.True(texts.Contains("f1") && texts.Contains("all") && texts.Contains("turnip"), "fields and more crops");
+            Assert.True(!texts.Contains("corn"), "corn is already listed");
+            string done = "/auto add when f1 empty do plant corn turnip f1 ";
+            Assert.Equal(0, Completion.Compute(done, done.Length, s, Game.Profile, out ts).Count, "nothing after the field");
+        }
+
+        static void Clear(GameState s)
+        {
+            foreach (var p in s.Fields[0].Plots)
+            {
+                p.Crop = null;
+                p.Growth = 0;
+                p.Need = 0;
+            }
+        }
+
         /// <summary>K12: 보통 유형(하루마다)의 진행이 정의서 3장 목표 안에 든다.</summary>
         public static void TestBalancePacing()
         {

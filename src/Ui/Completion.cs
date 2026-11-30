@@ -368,9 +368,26 @@ namespace LupinFarm.Ui
                     if (ak == 1) Fields(s, lang, o);
                     break;
                 case "plant":
-                    if (ak == 1) Crops(s, lang, o, false);
-                    else if (ak == 2) Fields(s, lang, o);
+                {
+                    if (ak == 1)
+                    {
+                        Crops(s, lang, o, false);
+                        break;
+                    }
+                    // 작물 뒤에는 구역 또는 작물을 더 (계절 따라 심기, M5 K13). 구역을 쓰면 끝
+                    var listed = new List<string>();
+                    for (int i = doAt + 2; i < k; i++)
+                    {
+                        if (w[i] == "all" || RangeParser.FieldNumber(w[i]) >= 1) return;
+                        listed.Add(w[i]);
+                    }
+                    Fields(s, lang, o);
+                    var more = new List<Candidate>();
+                    Crops(s, lang, more, false);
+                    foreach (var c in more)
+                        if (!listed.Contains(c.Text)) o.Add(c);
                     break;
+                }
                 case "sell":
                     if (ak == 1)
                     {

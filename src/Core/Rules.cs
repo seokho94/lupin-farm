@@ -45,8 +45,11 @@ namespace LupinFarm.Core
         /// <summary>harvest, plant의 구역. 0 = all, n = 구역 번호.</summary>
         public int ActField = -1;
 
-        /// <summary>sell all이면 null.</summary>
+        /// <summary>sell all이면 null. plant는 Crops의 첫 작물.</summary>
         public string ActCrop;
+
+        /// <summary>plant의 작물 목록 (적은 순서, 겹치지 않음). 앞에서부터 제철·씨앗이 있는 작물을 심는다 (M5 K13).</summary>
+        public readonly List<string> Crops = new List<string>();
 
         /// <summary>sell: 0이면 전부. buy: 개수.</summary>
         public int ActQty;
@@ -84,7 +87,10 @@ namespace LupinFarm.Core
         public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();
         public double Gold;
         public double GoldAfter;
-        public int StorageUsed, StorageCap, Left, SeedsLeft;
+        public int StorageUsed, StorageCap, Left;
+
+        /// <summary>plant: 심은 작물별 남은 씨앗.</summary>
+        public readonly Dictionary<string, int> SeedsLeft = new Dictionary<string, int>();
 
         /// <summary>못 한 이유. null이면 성공.</summary>
         public string Fail;
@@ -103,7 +109,7 @@ namespace LupinFarm.Core
             StorageUsed = o.StorageUsed;
             StorageCap = o.StorageCap;
             Left = o.Left;
-            SeedsLeft = o.SeedsLeft;
+            foreach (var kv in o.SeedsLeft) SeedsLeft[kv.Key] = kv.Value;
         }
 
         public RuleRun Copy()
@@ -310,16 +316,25 @@ namespace LupinFarm.Core
                     r.Act = ActKind.Plant;
                     string pc;
                     if (!ReadCrop(rd, false, out pc)) return false;
-                    r.ActCrop = pc;
-                    act.Append("plant ").Append(pc);
-                    if (rd.Peek != null)
+                    r.Crops.Add(pc);
+                    // 작물을 더 적을 수 있다: 계절이 바뀌어도 제철인 앞의 작물을 심는다 (M5 K13)
+                    while (rd.Peek != null)
                     {
                         int f = FieldRef(rd.Peek);
-                        if (f < 0) return rd.Fail(rd.Peek, ExpField);
+                        if (f >= 0)
+                        {
+                            rd.Next();
+                            r.ActField = f;
+                            break;
+                        }
+                        var more = Content.Crop(rd.Peek);
+                        if (more == null) return rd.Fail(rd.Peek, new Msg("rule.exp.crop_field"));
                         rd.Next();
-                        r.ActField = f;
-                        act.Append(' ').Append(FieldName(f));
+                        if (!r.Crops.Contains(more.Id)) r.Crops.Add(more.Id);
                     }
+                    r.ActCrop = r.Crops[0];
+                    act.Append("plant ").Append(CropWords(r));
+                    if (r.ActField >= 0) act.Append(' ').Append(FieldName(r.ActField));
                     break;
                 case "sell":
                     r.Act = ActKind.Sell;
@@ -370,10 +385,15 @@ namespace LupinFarm.Core
             switch (r.Act)
             {
                 case ActKind.Harvest: r.ActionText = "harvest " + FieldName(r.ActField); break;
-                case ActKind.Plant: r.ActionText = "plant " + r.ActCrop + " " + FieldName(r.ActField); break;
+                case ActKind.Plant: r.ActionText = "plant " + CropWords(r) + " " + FieldName(r.ActField); break;
                 default: r.ActionText = act.ToString(); break;
             }
             return true;
+        }
+
+        static string CropWords(Rule r)
+        {
+            return string.Join(" ", r.Crops.ToArray());
         }
 
         /// <summary>저장된 문장의 해석 결과 (캐시). 틀린 문장이면 null.</summary>
@@ -588,13 +608,23 @@ namespace LupinFarm.Core
                 }
                 case ActKind.Plant:
                 {
-                    var crop = Content.Crop(r.ActCrop);
-                    if (!s.IsUnlocked(crop.Id))
+                    // 적은 순서대로, 해금했고 그 구역에서 제철(온실은 늘)이며 씨앗이 있는 작물로 빈 칸을 채운다.
+                    // 앞 작물 씨앗이 떨어지면 다음 작물로 이어 심는다 (M5 K13)
+                    var crops = new List<CropDef>();
+                    string locked = null;
+                    foreach (var id in r.Crops)
                     {
-                        fail = "locked";
+                        var c = Content.Crop(id);
+                        if (s.IsUnlocked(c.Id)) crops.Add(c);
+                        else if (locked == null) locked = c.Id;
+                    }
+                    if (crops.Count == 0)
+                    {
+                        fail = FailCode(r, "locked", locked);
                         return null;
                     }
-                    int planted = 0, noSeed = 0;
+                    int planted = 0;
+                    string noSeed = null, lockedNow = null;
                     bool season = false;
                     foreach (int fi in FieldsOf(s, r.ActField))
                     {
@@ -602,23 +632,41 @@ namespace LupinFarm.Core
                         if (!f.Planter) continue;
                         var empty = Farming.EmptyCells(f);
                         if (empty.Count == 0) continue;
-                        if (!Farming.SeasonOk(s, fi, crop))
+                        bool inSeason = false;
+                        foreach (var crop in crops)
                         {
-                            season = true;
-                            continue;
+                            if (!Farming.SeasonOk(s, fi, crop)) continue;
+                            inSeason = true;
+                            if (GameState.Count(s.Seeds, crop.Id) <= 0)
+                            {
+                                if (noSeed == null) noSeed = crop.Id;
+                                continue;
+                            }
+                            int n = Farming.Plant(s, fi, crop, empty).Planted;
+                            planted += n;
+                            GameState.Add(run.Counts, crop.Id, n);
+                            run.SeedsLeft[crop.Id] = GameState.Count(s.Seeds, crop.Id);
+                            empty = Farming.EmptyCells(f);
+                            if (empty.Count == 0) break;
                         }
-                        var res = Farming.Plant(s, fi, crop, empty);
-                        planted += res.Planted;
-                        noSeed += res.NoSeed;
+                        if (inSeason) continue;
+                        season = true;
+                        // 제철인 작물이 해금 전이라 못 심은 것이면 해금을 알린다
+                        if (lockedNow == null)
+                            foreach (var id in r.Crops)
+                                if (!s.IsUnlocked(id) && Farming.SeasonOk(s, fi, Content.Crop(id)))
+                                {
+                                    lockedNow = id;
+                                    break;
+                                }
                     }
                     if (planted == 0)
                     {
-                        if (noSeed > 0) fail = "no_seed";
+                        if (noSeed != null) fail = FailCode(r, "no_seed", noSeed);
+                        else if (lockedNow != null) fail = FailCode(r, "locked", lockedNow);
                         else if (season) fail = "season";
                         return null;
                     }
-                    run.Counts[crop.Id] = planted;
-                    run.SeedsLeft = GameState.Count(s.Seeds, crop.Id);
                     return run;
                 }
                 case ActKind.Sell:
@@ -675,9 +723,32 @@ namespace LupinFarm.Core
             return M("eq." + id);
         }
 
+        /// <summary>못 한 이유 코드. 작물이 여러 개인 규칙에서 첫 작물이 아닌 작물 때문이면 "no_seed:corn"처럼 붙인다.</summary>
+        static string FailCode(Rule r, string code, string crop)
+        {
+            if (crop == null || crop == r.ActCrop) return code;
+            return code + ":" + crop;
+        }
+
+        /// <summary>규칙 작물과 자라는 계절: "Turnip (spring), Corn (summer/fall)".</summary>
+        static Joined CropSeasonList(Rule r)
+        {
+            var items = new List<object>();
+            foreach (var id in r.Crops)
+                items.Add(M("auto.crop_season", M("crop." + id), new Joined(Engine.CropSeasons(Content.Crop(id)).Items, "/")));
+            return new Joined(items, ", ");
+        }
+
         /// <summary>못 한 이유를 다음 할 일과 함께 (로그, 목록 공용).</summary>
         public static Msg FailMsg(Rule r, string fail)
         {
+            string crop = r.ActCrop;
+            int colon = fail == null ? -1 : fail.IndexOf(':');
+            if (colon > 0)
+            {
+                crop = fail.Substring(colon + 1);
+                fail = fail.Substring(0, colon);
+            }
             switch (fail)
             {
                 case "needs":
@@ -690,17 +761,32 @@ namespace LupinFarm.Core
                 case "no_field":
                     return M("auto.fail.no_field", FieldName(r.ActField));
                 case "locked":
-                    return M("auto.fail.locked", M("crop." + r.ActCrop), r.ActCrop);
+                    return M("auto.fail.locked", M("crop." + crop), crop);
                 case "season":
+                    if (r.Crops.Count > 1) return M("auto.fail.season_list", CropSeasonList(r));
                     return M("auto.fail.season", M("crop." + r.ActCrop), Engine.CropSeasons(Content.Crop(r.ActCrop)));
                 case "no_seed":
-                    return M("auto.fail.no_seed", M("crop." + r.ActCrop), r.ActCrop);
+                    return M("auto.fail.no_seed", M("crop." + crop), crop);
                 case "storage_full":
                     return M("auto.fail.storage_full");
                 case "no_gold":
                     return M("auto.fail.no_gold", NumberFormat.Gold(Content.Crop(r.ActCrop).SeedCost * r.ActQty));
             }
             return M("auto.fail.unknown", fail);
+        }
+
+        /// <summary>남은 씨앗: 한 작물만 심었으면 개수, 여러 작물이면 "Turnip x12, Corn x0".</summary>
+        static object SeedsLeftText(RuleRun run)
+        {
+            if (run.SeedsLeft.Count == 1)
+                foreach (var kv in run.SeedsLeft) return kv.Value;
+            var items = new List<object>();
+            foreach (var c in Content.Crops)
+            {
+                int n;
+                if (run.SeedsLeft.TryGetValue(c.Id, out n)) items.Add(Engine.CropCount(c.Id, n));
+            }
+            return new Joined(items, ", ");
         }
 
         /// <summary>실행 결과 로그. 성공은 주황 Auto, 못 한 것은 빨강 (M3 K8).</summary>
@@ -719,7 +805,7 @@ namespace LupinFarm.Core
                     if (run.Left > 0) lines.Add(M("harvest.full", run.Left));
                     break;
                 case ActKind.Plant:
-                    lines.Add(M("plant.done", Engine.CropList(run.Counts), run.SeedsLeft));
+                    lines.Add(M("plant.done", Engine.CropList(run.Counts), SeedsLeftText(run)));
                     break;
                 case ActKind.Sell:
                     lines.Add(M("sell.done", Engine.CropList(run.Counts), G0, G1));

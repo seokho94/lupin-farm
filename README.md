@@ -85,7 +85,7 @@ function lupin { & "C:\dev\git\my\wall-geop-lupin\bin\lupin.exe" }
 
 게임 안에서는 `/help <이름>`(예: `/help harvester`, `/help can`)으로 농기구·창고·장비마다 하는 일, 가격, 쓰는 법, 지금 상태를 볼 수 있습니다. 자동 수확기·자동 파종기·출하함·자동 구매기는 사기만 해서는 동작하지 않고, 컨트롤러와 규칙이 함께 있어야 합니다.
 
-- 규칙: `when <조건> do <행동>`. 조건 `f1 ready`, `f1 empty`, `price <작물> >= n`, `stock <작물|all> >= n`, `seed <작물> < n` (구역은 `all`도 됨). 행동 `harvest [fN]`, `plant <작물> [fN]`, `sell <작물> [n]`, `sell all`, `buy seed <작물> <n>`. `Tab` 자동완성이 끝까지 안내합니다.
+- 규칙: `when <조건> do <행동>`. 조건 `f1 ready`, `f1 empty`, `price <작물> >= n`, `stock <작물|all> >= n`, `seed <작물> < n` (구역은 `all`도 됨). 행동 `harvest [fN]`, `plant <작물> [<작물> …] [fN]`(작물을 여러 개 적으면 제철·씨앗이 있는 앞의 작물부터, 예: `plant turnip corn mushroom all`), `sell <작물> [n]`, `sell all`, `buy seed <작물> <n>`. `Tab` 자동완성이 끝까지 안내합니다.
 - 켜진 규칙 중 위에서부터 슬롯 수만큼 동작합니다 (`/auto move`로 순서). `/auto on|off|del <n>`.
 - 실행 결과는 주황 `● Auto#n(…)`, 못 한 이유는 빨간 로그로 한 번만 남깁니다.
 
