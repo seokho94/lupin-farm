@@ -346,6 +346,7 @@ namespace LupinFarm.Ui
                     if (ck == 1)
                     {
                         if (c0 == "stock") o.Add(new Candidate("all", L(lang, "cand.r.stock_all")));
+                        if (c0 == "seed") o.Add(new Candidate("season", L(lang, "cand.r.season")));
                         Crops(s, lang, o, false);
                     }
                     else if (ck == 2)
@@ -396,9 +397,30 @@ namespace LupinFarm.Ui
                     }
                     break;
                 case "buy":
-                    if (ak == 1) o.Add(new Candidate("seed", L(lang, "cand.seed")));
-                    else if (ak == 2) Crops(s, lang, o, false);
+                {
+                    if (ak == 1)
+                    {
+                        o.Add(new Candidate("seed", L(lang, "cand.seed")));
+                        break;
+                    }
+                    if (ak == 2)
+                    {
+                        Crops(s, lang, o, false);
+                        break;
+                    }
+                    // 작물 뒤에는 작물을 더 (제철인 것을 산다, M5 K15). 개수를 쓰면 끝
+                    var bought = new List<string>();
+                    for (int i = doAt + 3; i < k; i++)
+                    {
+                        if (Content.Crop(w[i]) == null) return;
+                        bought.Add(w[i]);
+                    }
+                    var rest = new List<Candidate>();
+                    Crops(s, lang, rest, false);
+                    foreach (var c in rest)
+                        if (!bought.Contains(c.Text)) o.Add(c);
                     break;
+                }
             }
         }
 

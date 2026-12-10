@@ -974,16 +974,70 @@ namespace LupinFarm.Core
 
         static CommandResult AutoAdd(CommandContext c, string[] a)
         {
+            if (a.Length < 3) return AutoPick(c);
+            return AddRule(c, string.Join(" ", a, 2, a.Length - 2));
+        }
+
+        /// <summary>/auto add만 치면 추천 규칙을 골라 넣는다 (M5 K14). 고르면 규칙 문장으로 추가된다.</summary>
+        static CommandResult AutoPick(CommandContext c)
+        {
             var r = new CommandResult();
             var s = c.State;
-            if (a.Length < 3) return Usage(r, "auto");
-            string text = string.Join(" ", a, 2, a.Length - 2);
+            var sugs = Rules.Suggest(s);
+            var pr = new PromptRequest();
+            pr.Question = M("auto.pick.q");
+            int slots = Rules.Slots(s);
+            if (slots == 0) pr.Details.Add(M("auto.no_controller", G(Content.ControllerCost(0))));
+            else pr.Details.Add(M("auto.pick.slots", Rules.Active(s).Count, slots, CheckEvery(c)));
+            pr.Details.Add(M("auto.pick.own"));
+            pr.Default = -1;
+            for (int i = 0; i < sugs.Count; i++)
+            {
+                bool added;
+                pr.Options.Add(M("auto.pick.opt", sugs[i].Label, PickNote(c, sugs[i], out added)));
+                if (!added && pr.Default < 0) pr.Default = i;
+            }
+            pr.Options.Add(M("opt.cancel"));
+            if (pr.Default < 0) pr.Default = sugs.Count;
+            pr.OnSelect = delegate(int i)
+            {
+                if (i < 0 || i >= sugs.Count) return Cancelled();
+                return AddRule(c, sugs[i].Text);
+            };
+            r.Prompt = pr;
+            return r;
+        }
+
+        /// <summary>추천 규칙 옆 상태: 이미 있음 / 장비 필요(살 명령과 값) / 바로 동작.</summary>
+        static Msg PickNote(CommandContext c, RuleSuggestion sg, out bool added)
+        {
+            var s = c.State;
+            int same = SameRule(s, sg.Rule);
+            added = same >= 0;
+            if (added) return M("auto.pick.added", same + 1);
+            string eq = sg.Rule.Equipment;
+            if (Rules.Missing(s, sg.Rule) != null) return M("auto.pick.needs", EqName(eq), eq, G(Content.EquipmentCost(eq)));
+            return M("auto.pick.ready");
+        }
+
+        /// <summary>하는 일이 같은 규칙의 위치 (`Rule.SameAs`, 적은 모양만 다른 것 포함). 없으면 -1.</summary>
+        static int SameRule(GameState s, Rule rule)
+        {
+            for (int i = 0; i < s.Rules.Count; i++)
+                if (s.Rules[i].Text == rule.Text || rule.SameAs(Rules.Get(s.Rules[i].Text))) return i;
+            return -1;
+        }
+
+        static CommandResult AddRule(CommandContext c, string text)
+        {
+            var r = new CommandResult();
+            var s = c.State;
             Msg err;
             var rule = Rules.Compile(text, out err);
             if (rule == null) return Fail(r, M("t.auto"), err, M("auto.syntax_hint"));
             if (s.Rules.Count >= Content.MaxRules) return Fail(r, M("t.auto"), M("err.max_rules", Content.MaxRules));
-            for (int i = 0; i < s.Rules.Count; i++)
-                if (s.Rules[i].Text == rule.Text) return Fail(r, M("t.auto"), M("err.rule_exists", i + 1));
+            int same = SameRule(s, rule);
+            if (same >= 0) return Fail(r, M("t.auto"), M("err.rule_exists", same + 1));
             var rs = new RuleState();
             rs.Text = rule.Text;
             rs.On = true;

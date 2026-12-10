@@ -85,7 +85,8 @@ function lupin { & "C:\dev\git\my\wall-geop-lupin\bin\lupin.exe" }
 
 게임 안에서는 `/help <이름>`(예: `/help harvester`, `/help can`)으로 농기구·창고·장비마다 하는 일, 가격, 쓰는 법, 지금 상태를 볼 수 있습니다. 자동 수확기·자동 파종기·출하함·자동 구매기는 사기만 해서는 동작하지 않고, 컨트롤러와 규칙이 함께 있어야 합니다.
 
-- 규칙: `when <조건> do <행동>`. 조건 `f1 ready`, `f1 empty`, `price <작물> >= n`, `stock <작물|all> >= n`, `seed <작물> < n` (구역은 `all`도 됨). 행동 `harvest [fN]`, `plant <작물> [<작물> …] [fN]`(작물을 여러 개 적으면 제철·씨앗이 있는 앞의 작물부터, 예: `plant turnip corn mushroom all`), `sell <작물> [n]`, `sell all`, `buy seed <작물> <n>`. `Tab` 자동완성이 끝까지 안내합니다.
+- 처음이면 `/auto add`만 치세요. 지금 장비·작물로 만든 추천 규칙 넷(다 자라면 거두기, 계절 따라 심기, 창고가 차면 모두 팔기, 제철 씨앗 사기)에서 고르면 그 문장이 규칙으로 들어갑니다. 장비가 없으면 무엇을 사야 하는지 함께 보여 줍니다.
+- 규칙: `when <조건> do <행동>`. 조건 `f1 ready`, `f1 empty`, `price <작물> >= n`, `stock <작물|all> >= n`, `seed <작물|season> < n` (구역은 `all`도 됨, `season`은 행동에 적은 작물 중 제철인 작물). 행동 `harvest [fN]`, `plant <작물> [<작물> …] [fN]`(작물을 여러 개 적으면 제철·씨앗이 있는 앞의 작물부터, 예: `plant turnip corn mushroom all`), `sell <작물> [n]`, `sell all`, `buy seed <작물> [<작물> …] <n>`(여러 개면 제철인 작물만, 예: `when seed season < 10 do buy seed turnip corn mushroom 30`). 하는 일이 같은 규칙은 두 번 넣지 않습니다. `Tab` 자동완성이 끝까지 안내합니다.
 - 켜진 규칙 중 위에서부터 슬롯 수만큼 동작합니다 (`/auto move`로 순서). `/auto on|off|del <n>`.
 - 실행 결과는 주황 `● Auto#n(…)`, 못 한 이유는 빨간 로그로 한 번만 남깁니다.
 
@@ -134,7 +135,7 @@ function lupin { & "C:\dev\git\my\wall-geop-lupin\bin\lupin.exe" }
 ## 개발용
 
 ```powershell
-.\bin\lupin.exe --frame en          # 예시 화면 한 장을 글자로 출력 (ko, cands, prompt, folded, first, market, inv, map, shop, status, auto, rule, offline, merge, records, daily, rank, prestige, bloom, perks, dex, crops, growing, gear, seeds, perkcands, gearcands, wide, save, preview, placelv, ime)
+.\bin\lupin.exe --frame en          # 예시 화면 한 장을 글자로 출력 (ko, cands, prompt, folded, first, market, inv, map, shop, status, auto, rule, offline, merge, records, daily, rank, prestige, bloom, perks, dex, crops, growing, gear, seeds, perkcands, gearcands, wide, save, preview, placelv, ime, autopick)
 .\bin\tests.exe balance            # 밸런스 시뮬레이션: 플레이어 세 유형이 단계마다 닿은 게임 날짜 (build.bat test 뒤)
 .\bin\lupin.exe --sprites           # 도트 일람
 $env:LUPIN_HOME = "C:\temp\lupin"   # 저장 폴더 바꾸기
