@@ -346,6 +346,7 @@ namespace LupinFarm.Ui
                     if (ck == 1)
                     {
                         if (c0 == "stock") o.Add(new Candidate("all", L(lang, "cand.r.stock_all")));
+                        if (c0 == "seed") o.Add(new Candidate("season", L(lang, "cand.r.season")));
                         Crops(s, lang, o, false);
                     }
                     else if (ck == 2)
@@ -368,9 +369,26 @@ namespace LupinFarm.Ui
                     if (ak == 1) Fields(s, lang, o);
                     break;
                 case "plant":
-                    if (ak == 1) Crops(s, lang, o, false);
-                    else if (ak == 2) Fields(s, lang, o);
+                {
+                    if (ak == 1)
+                    {
+                        Crops(s, lang, o, false);
+                        break;
+                    }
+                    // 작물 뒤에는 구역 또는 작물을 더 (계절 따라 심기, M5 K13). 구역을 쓰면 끝
+                    var listed = new List<string>();
+                    for (int i = doAt + 2; i < k; i++)
+                    {
+                        if (w[i] == "all" || RangeParser.FieldNumber(w[i]) >= 1) return;
+                        listed.Add(w[i]);
+                    }
+                    Fields(s, lang, o);
+                    var more = new List<Candidate>();
+                    Crops(s, lang, more, false);
+                    foreach (var c in more)
+                        if (!listed.Contains(c.Text)) o.Add(c);
                     break;
+                }
                 case "sell":
                     if (ak == 1)
                     {
@@ -379,9 +397,30 @@ namespace LupinFarm.Ui
                     }
                     break;
                 case "buy":
-                    if (ak == 1) o.Add(new Candidate("seed", L(lang, "cand.seed")));
-                    else if (ak == 2) Crops(s, lang, o, false);
+                {
+                    if (ak == 1)
+                    {
+                        o.Add(new Candidate("seed", L(lang, "cand.seed")));
+                        break;
+                    }
+                    if (ak == 2)
+                    {
+                        Crops(s, lang, o, false);
+                        break;
+                    }
+                    // 작물 뒤에는 작물을 더 (제철인 것을 산다, M5 K15). 개수를 쓰면 끝
+                    var bought = new List<string>();
+                    for (int i = doAt + 3; i < k; i++)
+                    {
+                        if (Content.Crop(w[i]) == null) return;
+                        bought.Add(w[i]);
+                    }
+                    var rest = new List<Candidate>();
+                    Crops(s, lang, rest, false);
+                    foreach (var c in rest)
+                        if (!bought.Contains(c.Text)) o.Add(c);
                     break;
+                }
             }
         }
 

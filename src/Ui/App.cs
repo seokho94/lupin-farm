@@ -1365,6 +1365,7 @@ namespace LupinFarm.Ui
             else if (mode == "market" || mode == "inv" || mode == "map" || mode == "shop" || mode == "status") app.Execute("/" + mode);
             else if (mode == "auto") app.Execute("/auto list");
             else if (mode == "rule") app.input.SetText("/auto add when f1 ready do ");
+            else if (mode == "autopick") app.Execute("/auto add");
             else if (mode == "offline") PreviewOffline(app, s);
             else if (mode == "merge")
             {

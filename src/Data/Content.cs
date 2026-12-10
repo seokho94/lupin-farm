@@ -259,6 +259,24 @@ namespace LupinFarm.Data
 
         public const int MaxRules = 30;
 
+        /// <summary>추천 판매 규칙(M5 K14): 창고가 용량의 이 비율(10 단위 내림)이 되면 모두 판다.</summary>
+        public const double SuggestSellShare = 0.8;
+
+        /// <summary>추천 씨앗 규칙(M5 K14): 제철 작물 씨앗이 이 개수 아래면.</summary>
+        public const int SuggestSeedLow = 10;
+
+        /// <summary>추천 씨앗 규칙(M5 K14): 한 번에 사는 개수.</summary>
+        public const int SuggestSeedBuy = 30;
+
+        /// <summary>칸 하나가 하루에 버는 기준 이익(기준가 − 씨앗값). 추천 심기 규칙이 계절마다 작물을 고를 때 쓴다 (M5 K14).
+        /// 다시 자라는 작물은 한 계절(7일) 안에 거두는 횟수로 센다.</summary>
+        public static double PlotValue(CropDef c)
+        {
+            if (!c.Regrows || c.GrowDays >= SeasonDays) return (c.BasePrice - c.SeedCost) / c.GrowDays;
+            int harvests = 1 + (SeasonDays - c.GrowDays) / c.RegrowDays;
+            return (harvests * c.BasePrice - c.SeedCost) / SeasonDays;
+        }
+
         // ---------------------------------------------------------- 기록·프레스티지 (02 3.7절, M4)
 
         /// <summary>체크포인트 첫날. Day 7 × 2^k.</summary>
